@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- 把四处「改成你的」换掉，放进 ~/Library/LaunchAgents/，再 launchctl bootstrap。
+     蓝牙只有这样以登录项身份跑的桥接才能用；从终端手动起的一碰蓝牙会被 macOS 关掉。 -->
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>local.stopwatch.dial</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>改成你的/source/.venv/bin/python</string>
+		<string>-u</string>
+		<string>改成你的/source/bridge/bridge.py</string>
+		<string>--serial-number</string>
+		<string>改成你的USB序列号</string>
+	</array>
+	<key>WorkingDirectory</key>
+	<string>改成你的/source</string>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>KeepAlive</key>
+	<true/>
+	<key>ThrottleInterval</key>
+	<integer>10</integer>
+	<key>StandardOutPath</key>
+	<string>/dev/null</string>
+	<key>StandardErrorPath</key>
+	<string>/dev/null</string>
+</dict>
+</plist>

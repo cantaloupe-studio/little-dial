@@ -1,0 +1,13 @@
+{
+  "name": "stopwatch-mods",
+  "owner": {
+    "name": "stopwatch-dial"
+  },
+  "plugins": [
+    {
+      "name": "dial-feed",
+      "source": "./dial-feed",
+      "description": "Feeds the StopWatch dial: Claude usage to ~/.claude/rate-limits.json, turn state to ~/.claude/dial/"
+    }
+  ]
+}

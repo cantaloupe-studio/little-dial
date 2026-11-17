@@ -1,0 +1,8 @@
+.venv/
+.venv-*/
+build/
+backup/
+__pycache__/
+*.bin
+firmware/stopwatch_dashboard/assets.h
+.DS_Store

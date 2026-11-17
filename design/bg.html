@@ -1,0 +1,57 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+html,body{margin:0;background:#000}
+svg{display:none} body[data-f="chrono"] #chrono, body[data-f="vinyl"] #vinyl{display:block}
+</style></head><body>
+<script>document.body.dataset.f = location.hash.slice(1)</script>
+<!-- 表盘底图：只放不会动的东西。指针、数字、名字由固件画 -->
+<svg id="chrono" width="468" height="468" viewBox="0 0 468 468">
+ <defs>
+  <radialGradient id="paper" cx="45%" cy="40%" r="70%"><stop offset="0" stop-color="#F3EDDC"/><stop offset=".75" stop-color="#E9E0C9"/><stop offset="1" stop-color="#D6C9AA"/></radialGradient>
+  <filter id="grain"><feTurbulence type="fractalNoise" baseFrequency=".9" numOctaves="2" seed="4"/><feColorMatrix values="0 0 0 0 .35  0 0 0 0 .28  0 0 0 0 .2  0 0 0 .09 0"/><feComposite in2="SourceGraphic" operator="in"/></filter>
+ </defs>
+ <rect width="468" height="468" fill="#000"/>
+ <circle cx="234" cy="234" r="234" fill="url(#paper)"/>
+ <circle cx="234" cy="234" r="234" fill="#000" filter="url(#grain)"/>
+ <circle cx="234" cy="234" r="226" fill="none" stroke="#2B2620" stroke-width="1.2" opacity=".5"/>
+ <g id="ticks"></g>
+ <g id="nums" font-family="Iowan Old Style" font-size="19" fill="#2B2620" text-anchor="middle"></g>
+ <g transform="translate(234 146)">
+  <circle r="44" fill="#E6DCC2" stroke="#2B2620" stroke-opacity=".35"/>
+  <g id="subticks"></g>
+  <text y="24" font-family="Iowan Old Style" font-size="10.5" letter-spacing="2" fill="#6B5E4B" text-anchor="middle">WEEK</text>
+ </g>
+ <rect x="172" y="318" width="124" height="52" rx="5" fill="#FBF7EC" stroke="#2B2620" stroke-opacity=".45"/>
+</svg>
+<!-- 唱片底图：纹路、光泽、纸标签、弧形的 CLAUDE、星芒、中心孔 -->
+<svg id="vinyl" width="468" height="468" viewBox="0 0 468 468">
+ <defs>
+  <radialGradient id="disc" r="50%"><stop offset=".3" stop-color="#1d1b19"/><stop offset="1" stop-color="#121110"/></radialGradient>
+  <linearGradient id="sheen" x1="0" y1="0" x2="1" y2="1"><stop offset=".25" stop-color="#fff" stop-opacity="0"/><stop offset=".45" stop-color="#fff" stop-opacity=".08"/><stop offset=".55" stop-color="#fff" stop-opacity="0"/></linearGradient>
+  <filter id="paper2"><feTurbulence type="fractalNoise" baseFrequency="1.1" numOctaves="2" seed="9"/><feColorMatrix values="0 0 0 0 .2  0 0 0 0 .1  0 0 0 0 .05  0 0 0 .12 0"/><feComposite in2="SourceGraphic" operator="in"/></filter>
+  <path id="arcTop" d="M 234 234 m -98 0 a 98 98 0 0 1 196 0"/>
+ </defs>
+ <rect width="468" height="468" fill="#000"/>
+ <circle cx="234" cy="234" r="234" fill="url(#disc)"/>
+ <g id="grooves"></g>
+ <circle cx="234" cy="234" r="234" fill="url(#sheen)"/>
+ <circle cx="234" cy="234" r="128" fill="#C8693F"/>
+ <circle cx="234" cy="234" r="128" fill="#000" filter="url(#paper2)"/>
+ <circle cx="234" cy="234" r="119" fill="none" stroke="#F3E6CF" stroke-opacity=".55" stroke-width="1"/>
+ <text font-family="Iowan Old Style" font-size="15" letter-spacing="7" fill="#F6EBD6"><textPath href="#arcTop" startOffset="50%" text-anchor="middle">CLAUDE</textPath></text>
+ <g transform="translate(234 160)" fill="#FBF3E2"><path id="spark" d=""/></g>
+</svg>
+<script>
+const C = 234, toXY = (r, deg) => [C + r*Math.cos(deg*Math.PI/180), C + r*Math.sin(deg*Math.PI/180)];
+const NS='http://www.w3.org/2000/svg', el=(tag, a, p) => { const e=document.createElementNS(NS,tag); for (const k in a) e.setAttribute(k, a[k]); p.appendChild(e); return e };
+const ang = p => 120 + 300*p/100;
+const spark = (s) => { let d=''; for (let i=0;i<8;i++){ const a=i*Math.PI/4+0.12*(i%2), L=s*(i%2?0.62:1), w=s*0.13;
+  const tip=[Math.cos(a)*L,Math.sin(a)*L], l=[Math.cos(a+Math.PI/2)*w,Math.sin(a+Math.PI/2)*w];
+  d+=`M${l[0]} ${l[1]} L${tip[0]} ${tip[1]} L${-l[0]} ${-l[1]} Z `} return d };
+for (let p=0;p<=100;p++){ const long=p%10===0, mid=p%5===0; const [x0,y0]=toXY(long?200:mid?206:210,ang(p)), [x1,y1]=toXY(218,ang(p));
+  el('line',{x1:x0,y1:y0,x2:x1,y2:y1,stroke:'#2B2620','stroke-width':long?2:1,opacity:long?.85:.5},document.getElementById('ticks')) }
+for (let p=0;p<=100;p+=20){ const [x,y]=toXY(180,ang(p)); el('text',{x,y:y+7},document.getElementById('nums')).textContent=p }
+for (let p=0;p<=100;p+=10){ const a=ang(p)*Math.PI/180; el('line',{x1:Math.cos(a)*34,y1:Math.sin(a)*34,x2:Math.cos(a)*40,y2:Math.sin(a)*40,stroke:'#2B2620','stroke-width':p%50?1:1.6,opacity:.6},document.getElementById('subticks'))}
+const g=document.getElementById('grooves'); for(let r=136;r<226;r+=2.2) el('circle',{cx:C,cy:C,r,fill:'none',stroke:r%6.6<2.2?'#2a2826':'#0f0e0d','stroke-width':1},g);
+el('circle',{cx:C,cy:C,r:228,fill:'none',stroke:'#2a2826','stroke-width':2},g);
+document.getElementById('spark').setAttribute('d', spark(8));
+</script></body></html>
