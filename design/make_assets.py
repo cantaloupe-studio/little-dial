@@ -63,8 +63,9 @@ def c_array(name, data):
 
 
 SOUNDS = HERE.parent / "sounds"
-CHIMES = [("snd_maj9", "maj9.wav"), ("snd_done3", "done3.wav"), ("snd_done6d", "done6d.wav"),
-          ("snd_done6g", "done6g.wav"), ("snd_ask6", "ask6.wav")]
+# 表上的提示音：专门给小喇叭写的单声部（sounds/speaker_chimes.py 合成），已经处理好，原样放进去
+CHIMES = [("snd_daisy_a", "A-daisy-daisy-fast.wav"), ("snd_daisy_c", "C-answer-do.wav"),
+          ("snd_daisy_d", "D-half-crazy.wav"), ("snd_ask", "2-marimba.wav")]
 
 
 def pcm(wav):
@@ -79,6 +80,8 @@ def pcm(wav):
     if x.ndim > 1:
         x = x.mean(axis=1)
     x = resample_poly(x, PCM_RATE // 100, rate // 100)
+    if rate == PCM_RATE:  # 已经是给小喇叭做好的（24 kHz、滤过、峰值压过），不再动
+        return x.astype("<i2").tobytes()
     x = sosfiltfilt(butter(2, 250, "highpass", fs=PCM_RATE, output="sos"), x)
     x = x + 0.6 * sosfiltfilt(butter(2, 2500, "highpass", fs=PCM_RATE, output="sos"), x)
     loud = np.nonzero(np.abs(x) > np.abs(x).max() * 10 ** (-45 / 20))[0]

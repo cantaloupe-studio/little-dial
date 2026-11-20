@@ -1,6 +1,6 @@
 # 小圆表完整版源码
 
-对应公众号教程《（标题待定）》，M5Stack StopWatch C152 + Mac。
+对应公众号教程《（标题待定）》，仓库 cantaloupe-studio/little-dial，M5Stack StopWatch C152 + Mac。
 
 ```
 bridge/          Mac 上的桥接：读 Codex 额度、读 Claude 状态，经 USB 或蓝牙发给表
@@ -13,7 +13,7 @@ firmware/
 design/
   make_assets.py   生成 firmware/stopwatch_dashboard/assets.h（底图、字体、提示音）
   bg-*.png, bg.html  底图和画它的网页
-sounds/          提示音（make_chimes.py 合成）
+sounds/          表上的提示音：Daisy Bell 三句 + 一声木琴（speaker_chimes.py 合成）
 mods/            Claude Code 插件 dial-feed + 本地 marketplace
 launchd/         开机自启模板
 capture.py       不拉 DTR/RTS 的串口监视

@@ -100,11 +100,18 @@ static int64_t lastActive = 0;  // 我最近一次干活的时间（秒），10 
 static bool showLong = false;
 static uint8_t* pcmBuf = nullptr;  // 试听用的那段声音，放在 PSRAM
 static size_t pcmLen = 0, pcmCap = 0;  // 点一下表盘中间：大数字在短窗口（5 小时）和长窗口（本周）之间换
-// 提示音（我在 Mac 上写的那几段，24 kHz 单声道）
+// 提示音：专门给这颗小喇叭写的单声部八音盒，24 kHz。Claude 说完从 Daisy Bell 的三个片段里随机唱一段
 struct Chime { const uint8_t* data; size_t bytes; };
-static const Chime doneChimes[] = {{snd_maj9, sizeof(snd_maj9)}, {snd_done3, sizeof(snd_done3)},
-                                   {snd_done6d, sizeof(snd_done6d)}, {snd_done6g, sizeof(snd_done6g)}};
-static void chime(const Chime& c) { if (!faceDown) M5.Speaker.playRaw((const int16_t*)c.data, c.bytes / 2, 24000, false, 1, 0, true); }
+static const Chime doneChimes[] = {{snd_daisy_a, sizeof(snd_daisy_a)}, {snd_daisy_c, sizeof(snd_daisy_c)}, {snd_daisy_d, sizeof(snd_daisy_d)}};
+// 功放平时断电：开着不出声时会把屏幕刷新的杂音放大成蜂鸣。要放才开，放完在 loop 里关
+static uint32_t speakerOnSince = 0;
+static void playPcm(const int16_t* data, size_t samples, uint32_t rate) {
+  if (faceDown) return;
+  if (!M5.Speaker.isRunning()) M5.Speaker.begin();
+  M5.Speaker.playRaw(data, samples, rate, false, 1, 0, true);
+  speakerOnSince = millis();
+}
+static void chime(const Chime& c) { playPcm((const int16_t*)c.data, c.bytes / 2, 24000); }
 
 static int64_t nowEpoch() {
   return hostTime ? hostTime + (uint32_t)(millis() - clockReceived) / 1000 : 0;
@@ -332,11 +339,20 @@ static void drawVinyl(int shortW, int longW, int shown, int other) {
   lastTextRefresh = millis();
 }
 // 终端的字符格子是瘦高的，方块字拆出来的「像素」本来就是竖长方形：宽 sx、高 sy
-static void clawdBody(int x0, int y0, int sx, int sy, uint16_t body, bool eyesClosed, int legPhase) {
+// 眼睛：0 睁着（两个空格），1 闭着（一道横线 — —），2 笑眼（^ ^）
+static void clawdBody(int x0, int y0, int sx, int sy, uint16_t body, uint16_t bg, int eyes, int legPhase) {
   for (int r = 0; r < 4; ++r)
     for (int c = 0; c < 18; ++c)
-      if (CLAWD[r][c] == '#' || (eyesClosed && r == 1 && (c == 5 || c == 12)))
+      if (CLAWD[r][c] == '#' || (eyes && r == 1 && (c == 5 || c == 12)))
         canvas.fillRect(x0 + c * sx, y0 + r * sy, sx, sy, body);
+  for (int c : {5, 12}) {
+    const int ex = x0 + c * sx, ey = y0 + sy;
+    if (eyes == 1) canvas.drawWideLine(ex + 1, ey + sy * 6 / 10, ex + sx - 2, ey + sy * 6 / 10, 1.6f, bg);
+    if (eyes == 2) {
+      canvas.drawWideLine(ex, ey + sy * 7 / 10, ex + sx / 2, ey + sy * 35 / 100, 1.6f, bg);
+      canvas.drawWideLine(ex + sx / 2, ey + sy * 35 / 100, ex + sx - 1, ey + sy * 7 / 10, 1.6f, bg);
+    }
+  }
   // 腿：legPhase 0 四条都着地，1/2 两对交替抬起（抬起的画半截），-1 趴着不画
   const int legs[4] = {4, 6, 11, 13};
   for (int i = 0; i < 4 && legPhase >= 0; ++i) {
@@ -350,22 +366,26 @@ static void pixelHeart(int x, int y, int s, uint16_t color) {
     for (int c = 0; c < 7; ++c)
       if (HEART[r][c] == '#') canvas.fillRect(x + (c - 3) * s, y + r * s, s, s, color);
 }
-static void drawClawd() {
+// Clawd 这一页只在画面真的变了时才往屏幕送：一秒整屏刷 10 次，供电跟着一抽一抽，会嗡
+static uint32_t lastClawdKey = 0;
+static uint32_t drawClawd() {
   const uint16_t BG = rgb(24, 21, 18), BODY = rgb(215, 119, 87), WARM = rgb(239, 230, 210), DIM = rgb(130, 118, 104);
   canvas.fillScreen(TFT_BLACK);
   canvas.fillSmoothCircle(cx, cy, radius - 1, BG);
   const uint32_t now = millis();
   const int s = 14, sy = 26, x = cx - 9 * s, ground = cy + 60;  // 脚底在 ground
   canvas.fillEllipse(cx, ground + 6, 110, 8, rgb(34, 30, 26));
-  int y = ground - 5 * sy, dx = 0, legs = 0;
-  bool closed = false;
+  int y = ground - 5 * sy, dx = 0, legs = 0, eyes = 0;
+  uint32_t phase = 0;  // 会动的那几样（星星、心、晕）每一帧都算变了
   String caption;
   if ((int32_t)(now - dizzyUntil) < 0) {  // 被晃晕了
     dx = (int)(sinf(now * 0.025f) * 12);
-    closed = (now / 120) % 2;
+    phase = now;
+    eyes = (now / 120) % 2;
     caption = "whoa";
   } else if ((int32_t)(now - heartUntil) < 0) {
-    closed = true;  // 眯眼笑
+    eyes = 2;  // 笑眼 ^ ^
+    phase = now / 100;
     pixelHeart(cx, y - 60 - (int)((heartUntil - now) / 100 % 6), 7, rgb(232, 120, 110));
   } else if ((int32_t)(now - celebrateUntil) < 0) {  // 我说完了：蹦
     const float t = (celebrateUntil - now) / 1000.0f;
@@ -375,23 +395,30 @@ static void drawClawd() {
       canvas.fillRect(cx + cosf(a) * r - 4, cy - 10 + sinf(a) * r * 0.6f - 4, 8, 8, i % 2 ? WARM : BODY);
     }
     caption = "done";
+    phase = now;
   } else if (!claudeRunning() && (!lastActive || !hostTime || nowEpoch() - lastActive > 600)) {  // 我 10 分钟没干活：趴着打盹
-    closed = true; legs = -1; y += sy;
+    eyes = 1; legs = -1; y += sy;
     const int k = (now / 700) % 3;
     for (int i = 0; i <= k; ++i) spaced(i == 2 ? "Z" : "z", cx + 110 + i * 18, y - 20 - i * 26, &fontText, DIM);
     caption = "napping";
+    phase = k;
   } else if (claudeRunning()) {  // 我在干活：踏步
     legs = (now / 160) % 2 + 1;
     y -= ((now / 160) % 2) * 5;
     caption = buddyMsg;
   } else {  // 闲着：偶尔眨眼
-    closed = now % 4200 < 160;
+    eyes = now % 4200 < 160 ? 1 : 0;
   }
-  clawdBody(x + dx, y, s, sy, BODY, closed, legs);
-  canvas.setFont(&fontText);
-  if (canvas.textWidth(caption) > 300) { while (caption.length() && canvas.textWidth(caption + "...") > 300) caption.remove(caption.length() - 1); caption += "..."; }
-  if (caption.length()) spaced(caption.c_str(), cx, ground + 56, &fontText, DIM, 1);
+  clawdBody(x + dx, y, s, sy, BODY, BG, eyes, legs);
+  canvas.setFont(&fontName);  // 小字在表上看不清：用表盘上「Codex」那款 26 号斜体
+  if (canvas.textWidth(caption) > 320) { while (caption.length() && canvas.textWidth(caption + "...") > 320) caption.remove(caption.length() - 1); caption += "..."; }
+  if (caption.length()) spaced(caption.c_str(), cx, ground + 62, &fontName, rgb(170, 156, 138));
   dots(WARM, rgb(60, 56, 52));
+  // 这一帧长什么样的指纹：一样就不送屏幕
+  uint32_t key = 2166136261u;
+  for (uint32_t v : {(uint32_t)eyes, (uint32_t)(legs + 2), (uint32_t)y, (uint32_t)(dx + 64), phase}) key = (key ^ v) * 16777619u;
+  for (size_t i = 0; i < caption.length(); ++i) key = (key ^ (uint8_t)caption[i]) * 16777619u;
+  return key;
 }
 static void drawPrompt() {
   canvas.fillScreen(rgb(20, 18, 15));
@@ -455,7 +482,18 @@ static void draw() {
   else if (promptShown || (decidedUntil && (int32_t)(millis() - decidedUntil) < 0)) drawPrompt();
   else if (statusPage) drawStatus();
   else if (!pageCount) drawHello();
-  else if (pagePrimary[selected] < 0) drawClawd();
+  else if (pagePrimary[selected] < 0) {
+    const uint32_t key = drawClawd();
+    if (key == lastClawdKey && !dirty) { lastDraw = millis(); return; }
+    lastClawdKey = key;
+    if (!dirty) {  // 只送 Clawd 身体、星星、心和字那一块（x 和宽要是偶数）
+      M5.Display.setClipRect(60, 50, 348, 340);
+      canvas.pushSprite(0, 0);
+      M5.Display.clearClipRect();
+      lastDraw = millis();
+      return;
+    }
+  }
   else {
     const int shortW = pagePrimary[selected], longW = pageSecondary[selected];
     const int shown = showLong && longW >= 0 ? longW : shortW, other = shown == shortW ? longW : shortW;
@@ -585,7 +623,7 @@ static void handleLine(char* line) {
   } else if (!strcmp(type, "pcm_play")) {
     const int volume = number(root, "volume", -1);
     if (volume >= 0 && volume <= 255) M5.Speaker.setVolume(volume);
-    if (pcmBuf && pcmLen) M5.Speaker.playRaw((const int16_t*)pcmBuf, pcmLen / 2, number(root, "rate", 24000), false, 1, 0, true);
+    if (pcmBuf && pcmLen) playPcm((const int16_t*)pcmBuf, pcmLen / 2, number(root, "rate", 24000));
     emitf("{\"type\":\"pcm_ack\",\"n\":%u,\"cap\":%u}\n", (unsigned)pcmLen, (unsigned)pcmCap);
   } else if (!strcmp(type, "panel_probe")) {  // 诊断：从屏幕显存读几个点，对照内存画布
     const int pts[][2] = {{cx, cy}, {cx, 40}, {40, cy}, {cx + 150, cy}};
@@ -605,12 +643,12 @@ static void handleLine(char* line) {
     spinTest = number(root, "on", 0) != 0;
     sendHealth("spin_ack");
   } else if (!strcmp(type, "play")) {  // 试听：{"type":"play","sound":"done6d","volume":128}
-    const char* name = text(root, "sound", "done6d");
+    const char* name = text(root, "sound", "daisy_c");
     const int volume = number(root, "volume", -1);
     if (volume >= 0 && volume <= 255) M5.Speaker.setVolume(volume);
-    const Chime all[] = {doneChimes[0], doneChimes[1], doneChimes[2], doneChimes[3], {snd_ask6, sizeof(snd_ask6)}};
-    const char* names[] = {"maj9", "done3", "done6d", "done6g", "ask6"};
-    for (int i = 0; i < 5; ++i) if (!strcmp(name, names[i])) chime(all[i]);
+    const Chime all[] = {doneChimes[0], doneChimes[1], doneChimes[2], {snd_ask, sizeof(snd_ask)}};
+    const char* names[] = {"daisy_a", "daisy_c", "daisy_d", "ask"};
+    for (int i = 0; i < 4; ++i) if (!strcmp(name, names[i])) chime(all[i]);
     sendHealth("play_ack");
   } else if (!strcmp(type, "screenshot") && !replyOverBle) screenshot();  // 截图量太大，只走 USB
   else if (!strcmp(type, "health")) sendHealth();
@@ -720,7 +758,7 @@ static void handleBuddy(char* line) {
       copyField(promptHint, sizeof(promptHint), prompt, "hint");
       promptShown = true; decidedUntil = 0; promptAt = millis();
       haptic(2); lastInteraction = millis();
-      chime({snd_ask6, sizeof(snd_ask6)});
+      chime({snd_ask, sizeof(snd_ask)});
     } else if (!*id && promptShown) {
       promptShown = false; promptId[0] = 0;  // 在电脑上答过了
     }
@@ -846,8 +884,7 @@ void setup() {
   Serial.setTxBufferSize(8192);
   Serial.begin(115200);
   startBle();
-  M5.Speaker.begin();
-  M5.Speaker.setVolume(210);  // 235 有个高音会破，210 刚好
+  M5.Speaker.setVolume(210);  // 功放不在这里开，要放声音时才开  // 235 有个高音会破，210 刚好
   labelFace.setColorDepth(16); labelFace.setPsram(true);
   if (width == 468) labelFace.createSprite(257, 257);
   lastInteraction = millis();
@@ -864,6 +901,7 @@ void loop() {
     else if (c != '\r' && !r.discard) { if (r.size + 1 < sizeof(r.buf)) r.buf[r.size++] = c; else { r.size = 0; r.discard = true; } }
   }
   flushBleLog();
+  if (M5.Speaker.isRunning() && !M5.Speaker.isPlaying() && millis() - speakerOnSince > 300) M5.Speaker.end();
   manageMotion();
   managePower();
   if (M5.BtnB.pressedFor(3000) && !bondsCleared) {

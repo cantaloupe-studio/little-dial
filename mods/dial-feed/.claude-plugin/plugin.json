@@ -1,1 +1,1 @@
-{ "name": "dial-feed", "version": "0.2.0", "description": "Feeds the StopWatch dial: Claude usage to ~/.claude/rate-limits.json, turn state to ~/.claude/dial/" }
+{ "name": "dial-feed", "version": "0.2.2", "description": "Feeds the StopWatch dial: Claude usage to ~/.claude/rate-limits.json, turn state to ~/.claude/dial/" }

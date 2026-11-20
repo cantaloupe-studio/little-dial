@@ -133,8 +133,9 @@ def claude_turns(root=CLAUDE_TURNS, now=None):
         if not valid_number(at):
             continue
         last_active = max(last_active, at)
-        # A turn that has said nothing for 15 minutes probably died without its end.
-        if data.get("running") is True and now - at < 900:
+        # The mod checks in on every model request and tool call; five silent minutes means the
+        # window was closed mid-turn and never got to write its end.
+        if data.get("running") is True and now - at < 300:
             running = True
             if at > newest:
                 newest, msg = at, str(data.get("msg") or "")[:60]
@@ -515,8 +516,8 @@ class Handler(BaseHTTPRequestHandler):
                 bridge.enqueue({"type": "panel_init"})
                 self.response(202, {"queued": True})
             elif path == "/play":
-                sound, volume = data.get("sound", "done6d"), data.get("volume")
-                if sound not in ("maj9", "done3", "done6d", "done6g", "ask6"):
+                sound, volume = data.get("sound", "daisy_c"), data.get("volume")
+                if sound not in ("daisy_a", "daisy_c", "daisy_d", "ask"):
                     raise ValueError("unknown sound")
                 if volume is not None and (not isinstance(volume, int) or isinstance(volume, bool) or not 0 <= volume <= 255):
                     raise ValueError("volume must be 0-255")

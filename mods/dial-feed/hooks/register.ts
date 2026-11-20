@@ -29,6 +29,11 @@ export const register: Register = (on) => {
     if (e.agentId === undefined) try { await mark($, true, "thinking") } catch {}
     return next(e)
   })
+  // 一轮里每次向模型发请求都报一次平安：窗口半路被关掉、来不及写「结束」时，桥接靠这个判断它早停了
+  on("turn.step", async function* ($, e, next) {  // 流式事件：原样把模型的输出往下传
+    if (e.agentId === undefined) try { await mark($, true, "thinking") } catch {}
+    return yield* next(e)
+  })
   on("tool.call", async ($, e, next) => {
     if (e.agentId === undefined) try { await mark($, true, `using ${e.tool}`) } catch {}
     return next(e)
