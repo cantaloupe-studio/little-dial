@@ -1,6 +1,6 @@
 # 小圆表完整版源码
 
-对应公众号教程《（标题待定）》，仓库 cantaloupe-studio/little-dial，M5Stack StopWatch C152 + Mac。
+对应公众号教程《我开源了一个基于stopwatch的 Claude/Codex 额度计时器》，仓库 cantaloupe-studio/little-dial，M5Stack StopWatch C152 + Mac。
 
 ```
 bridge/          Mac 上的桥接：读 Codex 额度、读 Claude 状态，经 USB 或蓝牙发给表
@@ -10,6 +10,7 @@ bridge/          Mac 上的桥接：读 Codex 额度、读 Claude 状态，经 U
 firmware/
   stopwatch_validate/   硬件验证程序（MIT，来自参考仓库）
   stopwatch_dashboard/  表盘固件：计时表 / 黑胶 / Clawd 三页
+    codex_chime.h       Codex 干完活时响的「晚安木琴」（Codex 自己写的）
 design/
   make_assets.py   生成 firmware/stopwatch_dashboard/assets.h（底图、字体、提示音）
   bg-*.png, bg.html  底图和画它的网页

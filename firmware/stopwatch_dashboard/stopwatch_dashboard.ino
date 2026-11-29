@@ -4,6 +4,7 @@
 #include <NimBLEDevice.h>
 #include <mbedtls/base64.h>
 #include "assets.h"
+#include "codex_chime.h"
 #include <cJSON.h>
 #include <math.h>
 #include <time.h>
@@ -105,11 +106,12 @@ struct Chime { const uint8_t* data; size_t bytes; };
 static const Chime doneChimes[] = {{snd_daisy_a, sizeof(snd_daisy_a)}, {snd_daisy_c, sizeof(snd_daisy_c)}, {snd_daisy_d, sizeof(snd_daisy_d)}};
 // 功放平时断电：开着不出声时会把屏幕刷新的杂音放大成蜂鸣。要放才开，放完在 loop 里关
 static uint32_t speakerOnSince = 0;
-static void playPcm(const int16_t* data, size_t samples, uint32_t rate) {
-  if (faceDown) return;
+static bool playPcm(const int16_t* data, size_t samples, uint32_t rate) {
+  if (faceDown) return false;
   if (!M5.Speaker.isRunning()) M5.Speaker.begin();
-  M5.Speaker.playRaw(data, samples, rate, false, 1, 0, true);
+  const bool accepted = M5.Speaker.playRaw(data, samples, rate, false, 1, 0, true);
   speakerOnSince = millis();
+  return accepted;
 }
 static void chime(const Chime& c) { playPcm((const int16_t*)c.data, c.bytes / 2, 24000); }
 
@@ -519,6 +521,18 @@ static void haptic(int pattern) {
   buzzPattern = pattern; buzzStarted = millis();
   M5.Power.setVibration(pattern ? 160 : 0);
 }
+static bool codexNotePending = false;
+static uint32_t codexNotesPlayed = 0;
+static void codexFinished() {
+  if (faceDown) return;
+  haptic(1);
+  codexNotePending = true;
+}
+static void serviceCodexNote() {
+  if (!codexNotePending || buzzPattern) return;
+  codexNotePending = false;
+  if (playPcm(codexChime, sizeof(codexChime) / sizeof(codexChime[0]), 24000)) ++codexNotesPlayed;
+}
 static void serviceHaptic() {
   if (!buzzPattern) return;
   uint32_t elapsed = millis() - buzzStarted;
@@ -541,8 +555,8 @@ static void emitf(const char* format, ...) {
 }
 static void bleLog(const char* event, int value = 0);  // 蓝牙事件日志，定义在蓝牙回调那里
 static void sendHealth(const char* type = "health") {
-  emitf("{\"type\":\"%s\",\"firmware\":\"stopwatch-dial-1.0\",\"width\":%d,\"height\":%d,\"seq\":%lu,\"windows\":%d,\"selected\":%d,\"fresh\":%s,\"battery\":%d,\"uptime_ms\":%lu,\"fps\":%lu}\n",
-    type, width, height, (unsigned long)sequence, windowCount, selected, fresh() ? "true" : "false", M5.Power.getBatteryLevel(), (unsigned long)millis(), (unsigned long)fps);
+  emitf("{\"type\":\"%s\",\"firmware\":\"stopwatch-dial-1.0\",\"width\":%d,\"height\":%d,\"seq\":%lu,\"windows\":%d,\"selected\":%d,\"fresh\":%s,\"battery\":%d,\"uptime_ms\":%lu,\"fps\":%lu,\"codex_chimes\":%lu}\n",
+    type, width, height, (unsigned long)sequence, windowCount, selected, fresh() ? "true" : "false", M5.Power.getBatteryLevel(), (unsigned long)millis(), (unsigned long)fps, (unsigned long)codexNotesPlayed);
 }
 static void screenshot() {
   draw();
@@ -572,7 +586,7 @@ static void handleLine(char* line) {
     providerOk = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(root, "provider_ok"));
     const bool wasBusy = codexBusy;
     codexBusy = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(root, "codex_busy"));
-    if (wasBusy && !codexBusy) haptic(1);  // Codex 干完了
+    if (wasBusy && !codexBusy && connected()) codexFinished();  // Codex 干完了
     bridgeRunning = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(root, "claude_running"));
     lastActive = number(root, "claude_last_active", 0);
     if (bridgeRunning) copyText(buddyMsg, sizeof(buddyMsg), text(root, "claude_msg", ""));
@@ -600,7 +614,10 @@ static void handleLine(char* line) {
     copyText(note, sizeof(note), text(root, "text", ""));
     const uint32_t event = number(root, "event", 0);
     if (!event || event != lastEvent) {
-      if (!strcmp(state, "DONE")) haptic(1);
+      if (!strcmp(state, "DONE")) {
+        if (!strcmp(agent, "CODEX") || !strcmp(agent, "ASTRA") || !strcmp(agent, "SOL") || !strcmp(agent, "TERRA")) codexFinished();
+        else haptic(1);
+      }
       else if (!strcmp(state, "ERROR")) haptic(2);
     }
     lastEvent = event;
@@ -903,6 +920,7 @@ void loop() {
   flushBleLog();
   if (M5.Speaker.isRunning() && !M5.Speaker.isPlaying() && millis() - speakerOnSince > 300) M5.Speaker.end();
   manageMotion();
+  serviceCodexNote();
   managePower();
   if (M5.BtnB.pressedFor(3000) && !bondsCleared) {
     bondsCleared = true;
