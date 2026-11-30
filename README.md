@@ -1,6 +1,6 @@
 # 小圆表完整版源码
 
-对应公众号教程《我开源了一个基于stopwatch的 Claude/Codex 额度计时器》，仓库 cantaloupe-studio/little-dial，M5Stack StopWatch C152 + Mac。
+对应公众号教程《我开源了一个基于 StopWatch 的 Claude/Codex 额度计时器》，仓库 cantaloupe-studio/little-dial，M5Stack StopWatch C152 + Mac。
 
 ```
 bridge/          Mac 上的桥接：读 Codex 额度、读 Claude 状态，经 USB 或蓝牙发给表
